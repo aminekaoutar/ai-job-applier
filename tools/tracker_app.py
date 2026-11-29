@@ -582,7 +582,7 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
     apply_queue = ApplyQueue(apply_one)
     n_batch = {"job": None}  # the running "Apply to N jobs" (tools/apply_batch.py), if any
 
-    def start_n_batch(count: int) -> dict:
+    def start_n_batch(count: int, order: str = "newest") -> dict:
         import apply_batch
         if in_docker():
             raise ValueError("Applying needs Chrome on your Mac - run the tracker there: python3 tools/tracker_app.py")
@@ -590,7 +590,7 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
             raise ValueError("Applications are already running - wait for them or press Stop")
         if not 1 <= count <= 50:
             raise ValueError("Pick between 1 and 50 jobs")
-        job = apply_batch.Batch(count, profile_dir,
+        job = apply_batch.Batch(count, profile_dir, order="match" if order == "match" else "newest",
                                 runner=lambda j: apply_one(j["key"], j["url"], True, apply_batch.run_one(j["url"])))
         n_batch["job"] = job
         threading.Thread(target=job.run, kwargs={"log": lambda *_: None}, daemon=True).start()
@@ -945,7 +945,8 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                 apply_queue.stop()
                 return self._json(HTTPStatus.OK, apply_queue.status())
             if path == "/api/apply/batch":
-                return self._json(HTTPStatus.OK, {"batch": start_n_batch(int(body.get("count") or 0))})
+                return self._json(HTTPStatus.OK, {"batch": start_n_batch(int(body.get("count") or 0),
+                                                                         str(body.get("order") or "newest"))})
             if path == "/api/apply/batch/stop":
                 if n_batch["job"]:
                     n_batch["job"].stop()

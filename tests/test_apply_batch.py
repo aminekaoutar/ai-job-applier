@@ -40,6 +40,28 @@ class Candidates(unittest.TestCase):
         self.assertEqual(keys, ["b", "free", "a"])  # best match first; freelance kept (wanted)
 
 
+class NewestFirst(unittest.TestCase):
+    def test_newest_first_and_found_but_unprepared_offers(self):
+        with tempfile.TemporaryDirectory() as root:
+            d = Path(root) / "profile"
+            d.mkdir()
+            setup_profile(d, [job("old", "https://www.hellowork.com/fr-fr/emplois/1.html", match=95)])
+            (Path(root) / "job_scraper").mkdir()
+            (Path(root) / "job_scraper" / "seen_jobs.json").write_text(json.dumps({"seen": {
+                "old": {"posted_date": "2026-11-01", "fit": "high", "url": "https://www.hellowork.com/fr-fr/emplois/1.html"},
+                "fresh": {"posted_date": "2026-11-28", "fit": "medium", "title": "Développeur IA", "company": "F",
+                          "url": "https://www.hellowork.com/fr-fr/emplois/2.html"},
+                "irrelevant": {"posted_date": "2026-11-29", "fit": "low", "title": "Gestionnaire locatif",
+                               "url": "https://www.hellowork.com/fr-fr/emplois/3.html"},
+                "done": {"posted_date": "2026-11-29", "fit": "high", "status": "applied",
+                         "url": "https://www.hellowork.com/fr-fr/emplois/4.html"},
+            }}), encoding="utf-8")
+            newest = [c["key"] for c in ab.candidates(d)]
+            best = [c["key"] for c in ab.candidates(d, order="match")]
+        self.assertEqual(newest, ["fresh", "old"])  # low fit and already-applied offers left out
+        self.assertEqual(best, ["old", "fresh"])
+
+
 class BatchRun(unittest.TestCase):
     def run_batch(self, outcomes, target, n_jobs=10):
         with tempfile.TemporaryDirectory() as d:

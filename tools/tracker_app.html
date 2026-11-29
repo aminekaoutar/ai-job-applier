@@ -425,6 +425,8 @@ details summary { cursor: pointer; }
             <label style="display:flex;align-items:center;gap:8px;font-weight:600">Apply to
               <input id="applyn-n" type="number" min="1" max="50" value="10" style="width:76px" aria-label="Number of jobs">
               jobs</label>
+            <select id="applyn-order" aria-label="Which offers first">
+              <option value="newest">Newest offers first</option><option value="match">Best match first</option></select>
             <button class="btn accent" id="applyn-start"><svg class="i"><use href="#i-send"/></svg> Start</button>
             <button class="btn hidden" id="applyn-stop">Stop</button>
             <span class="muted" id="applyn-status" style="font-size:13px">Best matches first, one at a time, until that many are sent. Offers already tried, unwanted contracts and sites that block robots are skipped.</span>
@@ -1025,7 +1027,7 @@ $("#applyn-start").addEventListener("click", async () => {
   const n = parseInt($("#applyn-n").value, 10);
   if (!(n >= 1 && n <= 50)) { toast("Pick between 1 and 50 jobs"); return; }
   if (!confirm(`Send ${n} application(s) now? Each is submitted for real, in your name.`)) return;
-  try { await api("/api/apply/batch", { count: n }); toast(`Applying to ${n} job(s)…`); pollApplyN(); }
+  try { await api("/api/apply/batch", { count: n, order: $("#applyn-order").value }); toast(`Applying to ${n} job(s)…`); pollApplyN(); }
   catch (e) { toast(e.message || String(e)); }
 });
 $("#applyn-stop").addEventListener("click", async () => {
