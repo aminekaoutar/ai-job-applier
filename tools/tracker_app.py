@@ -965,6 +965,9 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                 clean = {k: str(raw.get(k) or "").strip()[:600] for k in aa.ANSWER_KEYS}
                 clean["consent"] = bool(raw.get("consent"))
                 clean["auto_submit"] = bool(raw.get("auto_submit"))
+                # Settings the panel does not show are kept as they were, never silently dropped.
+                old = aa.load_answers(profile_dir)
+                clean["tick_optional_boxes"] = bool(raw.get("tick_optional_boxes", old.get("tick_optional_boxes", False)))
                 ps._atomic_write(profile_dir / "answers.json",
                                  json.dumps(clean, ensure_ascii=False, indent=2).encode("utf-8"))
                 return self._json(HTTPStatus.OK, {"answers": clean})

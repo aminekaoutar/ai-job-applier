@@ -173,6 +173,20 @@ class AnswerContext(unittest.TestCase):
         self.assertIn("pipelines with Airflow", p)
         self.assertNotIn("auto_submit", p.split("<standing_answers>")[1])  # only answer keys reach Claude
 
+    def test_optional_boxes_and_social_links_rules(self):
+        prompts = []
+
+        def fake_run(prompt, schema, timeout=300, task="claude"):
+            prompts.append(prompt)
+            return {"answers": [], "unanswered": []}
+        field = [{"id": "f1", "kind": "checkbox", "label": "Recevoir les offres", "options": [{"id": "f1", "label": "x"}]}]
+        with mock.patch.object(aa.ps, "run_claude", side_effect=fake_run):
+            aa.claude_answers(field, FR_PROFILE, {}, {"consent": True, "tick_optional_boxes": True}, {})
+            aa.claude_answers(field, FR_PROFILE, {}, {"consent": True}, {})
+        self.assertIn("also wants the optional ones ticked", prompts[0])
+        self.assertIn("never tick marketing, newsletter or job-alert boxes", prompts[1])
+        self.assertIn("Never make up a link or handle", prompts[0])
+
     def test_new_answer_keys_exist(self):
         for key in ("nationality", "residence_permit", "permit_valid_until", "work_authorization", "needs_sponsorship"):
             self.assertIn(key, aa.ANSWER_KEYS)

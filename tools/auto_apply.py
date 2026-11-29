@@ -598,6 +598,7 @@ def claude_answers(fields: list[dict], profile: dict, job: dict, answers: dict |
     language = context.get("language") or "French"
     standing = {k: v for k, v in answers.items() if k in ANSWER_KEYS and str(v).strip()}
     consent = bool(answers.get("consent"))
+    optional_boxes = bool(answers.get("tick_optional_boxes"))
     prompt = f"""You fill a job application form for the candidate below, using ONLY facts stated in
 their profile, the CV attached to this application, their public GitHub projects and their standing
 answers. You are answering form fields, nothing else.
@@ -612,7 +613,9 @@ Rules:
 - Right-to-work questions ("Are you authorised to work in France?", "Avez-vous une autorisation de
   travail ?", "Do you need sponsorship?"): answer from work_authorization, needs_sponsorship,
   residence_permit and permit_valid_until; leave unanswered if those do not settle it.
-- Consent checkboxes: {"tick the ones REQUIRED to apply (privacy policy, terms, data processing for this application, creating the account the site needs to apply); never tick marketing, newsletter or job-alert boxes." if consent else "leave every consent / privacy / terms checkbox unanswered (the candidate decides)."}
+- Consent checkboxes: {("tick the ones REQUIRED to apply (privacy policy, terms, data processing for this application, creating the account the site needs to apply)" + ("; the candidate also wants the optional ones ticked: job alerts, talent pool / keep my profile, newsletters." if optional_boxes else "; never tick marketing, newsletter or job-alert boxes.")) if consent else "leave every consent / privacy / terms checkbox unanswered (the candidate decides)."}
+- Social profile links (Twitter / X, Instagram, Facebook, personal site...) the profile does not give: leave an
+  optional one unanswered; a REQUIRED one that accepts free text gets "N/A". Never make up a link or handle.
 - Write every free-text answer in {language} - the language of the job posting - whatever the
   language of the field label.
 - Free-text questions ("why this company", "tell us about yourself", "message"): max 90 words,

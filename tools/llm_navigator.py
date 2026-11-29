@@ -105,8 +105,10 @@ Rules:
   not give (salary, right to work, years of a skill...), answer give_up with the question in "reason".
   Never invent experience, skills, degrees or numbers.
 - Apply ONLY to: {job_title} at {company}. Never select, tick or apply to other offers ("similar jobs").
-- Never tick newsletter / job-alert / marketing boxes. Required terms / privacy / account boxes:
-  {consent_rule}
+- Optional boxes (newsletter, job alerts, talent pool): {optional_rule}
+  Required terms / privacy / account boxes: {consent_rule}
+- Social profile links the candidate does not have (Twitter / X...): leave optional ones empty; a REQUIRED
+  free-text one gets "N/A". Never make up a link or handle.
 - LinkedIn: never click Easy Apply and never fill anything on linkedin.com.
 - A CAPTCHA, an "are you human" check, or a code sent by SMS: give_up.
 - Accounts: {account_rule} Use the action fill_password on every password field - the tool types the
@@ -383,6 +385,8 @@ def navigate(page, goal: str, job: dict, profile: dict, standing: dict, cv: Path
             text = ""
         prompt = PROMPT.format(
             goal=goal, job_title=job.get("title") or "this job", company=job.get("company") or "this company",
+            optional_rule=("tick them (the candidate wants them)." if standing.get("tick_optional_boxes")
+                           else "never tick them."),
             consent_rule=("tick them when required to apply." if standing.get("consent")
                           else "do NOT tick them - give_up if they are required."),
             email=basics.get("email", ""), cv_name=cv.name if cv else "(none)", language=language, phone=phone,
