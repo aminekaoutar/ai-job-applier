@@ -2,7 +2,7 @@
 """Watch the job mailbox; forward every message from a recruiter to the candidate's personal inbox.
 
   python3 tools/recruiter_watch.py run [--dry-run]   check once (dry-run: show, send nothing)
-  python3 tools/recruiter_watch.py install           check every 10 minutes (macOS launchd)
+  python3 tools/recruiter_watch.py install           check 5 times a day: 08:00 11:00 14:00 17:00 20:00 (launchd)
   python3 tools/recruiter_watch.py status | uninstall
 
 Applications go out with the job mailbox (tools/job_mailbox.py), so recruiters answer there. Each new
@@ -269,11 +269,16 @@ def run_once(dry_run: bool = False, ask=None, imap_factory=imaplib.IMAP4_SSL, sm
 
 # --- launchd --------------------------------------------------------------------------------
 
-def install(minutes: int = 10) -> int:
+CHECK_TIMES = ["08:00", "11:00", "14:00", "17:00", "20:00"]  # 5 checks a day
+
+
+def install(times: list[str] | None = None) -> int:
+    times = times or CHECK_TIMES
     path = ":".join(dict.fromkeys([str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
                                    str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
     plist = {"Label": LABEL, "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "run"],
-             "WorkingDirectory": str(ROOT), "StartInterval": minutes * 60, "RunAtLoad": True,
+             "WorkingDirectory": str(ROOT),
+             "StartCalendarInterval": [{"Hour": int(t[:2]), "Minute": int(t[3:5])} for t in times],
              "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG),
              "EnvironmentVariables": {"PATH": path, "PYTHONUNBUFFERED": "1"}}
     PLIST.parent.mkdir(parents=True, exist_ok=True)
@@ -283,7 +288,7 @@ def install(minutes: int = 10) -> int:
     if r.returncode != 0:
         print(f"launchctl failed: {r.stderr.strip()}")
         return 1
-    print(f"Installed: checks the job mailbox every {minutes} minutes. Log: {LOG}")
+    print(f"Installed: checks the job mailbox at {', '.join(times)} every day. Log: {LOG}")
     return 0
 
 
@@ -297,7 +302,7 @@ def uninstall() -> int:
 def status() -> int:
     state = load_state()
     loaded = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True).returncode == 0
-    print(f"scheduled: {'yes (every 10 min)' if loaded else 'no'} | last run: {state.get('last_run', 'never')} | "
+    print(f"scheduled: {('yes - ' + ', '.join(CHECK_TIMES)) if loaded else 'no'} | last run: {state.get('last_run', 'never')} | "
           f"forwarded so far: {len(state['forwarded'])} | to: {notify_address()}")
     for f in state["forwarded"][-5:]:
         print(f"  {f['on']} [{f.get('kind')}] {f.get('subject', '')[:80]}")
