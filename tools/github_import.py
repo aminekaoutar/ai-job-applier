@@ -381,3 +381,98 @@ def merge_into_profile(profile: dict, projects: list[dict], github_user: str) ->
     if not profile["basics"].get("github"):
         profile["basics"]["github"] = f"github.com/{github_user}"
     return profile, {"added": added, "updated": updated, "linked": linked, "new_skills": new_skills}
+
+
+# --- whole-profile sync: every repo, its technologies, and the fields they show ------------
+
+# Field-level skills a recruiter's keyword search looks for, inferred from the technologies a repo uses
+# (or its README describing the work). Only added when a repo actually shows them.
+DOMAIN_RULES = [
+    ({"spark", "pyspark", "hadoop", "hdfs", "kafka", "airflow", "dbt", "databricks", "snowflake", "data lake", "etl",
+      "flink", "hive", "bigquery"}, ["Data Engineering", "Big Data", "ETL", "Data Pipelines"]),
+    ({"langchain", "langgraph", "rag", "llm", "embeddings", "faiss", "chromadb", "openai", "anthropic", "llama",
+      "sentence-transformers", "ai agents", "multi-agent systems"}, ["IA générative", "Generative AI", "LLM"]),
+    ({"scikit-learn", "pytorch", "tensorflow", "keras", "xgboost", "transformers", "hugging face"},
+     ["Machine Learning", "Data Science"]),
+    ({"pandas", "numpy", "jupyter", "matplotlib", "seaborn", "plotly", "scipy"}, ["Data Analysis"]),
+    ({"mongodb", "cassandra", "redis", "neo4j"}, ["NoSQL"]),
+    ({"aws", "gcp", "azure"}, ["Cloud"]),
+    ({"docker", "kubernetes", "github actions", "gitlab ci", "ci/cd"}, ["DevOps"]),
+]
+README_DOMAINS = [
+    (re.compile(r"data\s*lake|datalake|lakehouse|\betl\b|\belt\b|data pipeline|pipeline de donn|ingestion", re.I),
+     ["Data Engineering", "ETL", "Data Pipelines"]),
+    (re.compile(r"big data|\bspark\b|\bhdfs\b|hadoop", re.I), ["Big Data"]),
+]
+
+
+def domain_skills(repos: list[dict]) -> list[str]:
+    """Field-level skills the repos show (Spark / a data lake -> Data Engineering...), in a stable order."""
+    have = {s.lower() for r in repos for s in list(r.get("skills") or []) + list(r.get("evidence") or {})}
+    text = " ".join(f"{r.get('description', '')} {r.get('readme', '')[:4000]}" for r in repos)
+    out = []
+    for triggers, adds in DOMAIN_RULES:
+        if have & triggers:
+            out += adds
+    for rx, adds in README_DOMAINS:
+        if rx.search(text):
+            out += adds
+    return list(dict.fromkeys(out))
+
+
+def sync_profile(profile: dict, user: str, use_claude: bool, language: str = "French",
+                 cache_dir: Path | None = None) -> tuple[dict, dict]:
+    """Bring every public repo with content into the profile: the projects not there yet (CV bullets from
+    the README), every technology the repos use, and the fields those technologies show."""
+    repos = [r for r in fetch_repos(user, cache_dir=cache_dir) if r.get("has_content")]
+    known = [r for r in repos if existing_project(repo_match_text(r), r["url"], profile["projects"]) is not None]
+    new = [r for r in repos if r not in known]
+    projects, warnings = to_projects(new, use_claude, language) if new else ([], [])
+    # Repos already in the profile still contribute their technologies; their wording is never touched.
+    refresh, _ = to_projects(known, False, language) if known else ([], [])
+    for p in refresh:
+        p["role"] = "__refresh__"
+    profile, counts = merge_into_profile(profile, projects, user)
+    for p in refresh:
+        i = existing_project(p.pop("_match_text", p["name"]), p["url"], profile["projects"])
+        if i is not None:
+            cur = profile["projects"][i]
+            have_p = {_alnum(s) for s in cur.get("skills", [])}
+            cur["skills"] = cur.get("skills", []) + [s for s in p["skills"] if _alnum(s) not in have_p]
+    have = {re.sub(r"[^a-z0-9+#]", "", ps.fold(s)) for s in profile["skills"]}
+    # Every technology every repo uses (a project entry keeps 16 at most; the skills list keeps them all).
+    every = [s for r in repos for s in list(r.get("skills") or []) + list(r.get("evidence") or {})]
+    for p in refresh + [{"skills": every}]:
+        for s in p["skills"]:
+            k = re.sub(r"[^a-z0-9+#]", "", ps.fold(s))
+            if k not in have:
+                have.add(k)
+                profile["skills"].append(s)
+    domains = [d for d in domain_skills(repos) if re.sub(r"[^a-z0-9+#]", "", ps.fold(d)) not in have]
+    profile["skills"] += domains
+    counts.update(new_repos=[r["repo"] for r in new], domains=domains, warnings=warnings, repos=len(repos))
+    return profile, counts
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Bring your GitHub repos (projects, technologies, fields) into the profile.")
+    ap.add_argument("cmd", choices=["sync"])
+    ap.add_argument("--no-llm", action="store_true", help="write new projects' bullets from the README locally")
+    ap.add_argument("--dry-run", action="store_true", help="show what would change, save nothing")
+    a = ap.parse_args()
+    prof = ps.load_profile()
+    user = username_from(prof["basics"].get("github") or "")
+    if not user:
+        raise SystemExit("No GitHub in the profile (basics.github)")
+    before = set(prof["skills"])
+    projects_before = {p["name"] for p in prof["projects"]}
+    prof, c = sync_profile(prof, user, use_claude=not a.no_llm,
+                           language=ps.detect_language(ps.profile_text(prof)), cache_dir=ps.PROFILE_DIR / "cache")
+    print(f"repos: {c['repos']} | new projects: {sorted({p['name'] for p in prof['projects']} - projects_before)}")
+    print(f"new skills ({len(set(prof['skills']) - before)}): {sorted(set(prof['skills']) - before)}")
+    for w in c["warnings"]:
+        print("warning:", w)
+    if not a.dry_run:
+        ps.save_profile(prof)
+        print("profile saved")

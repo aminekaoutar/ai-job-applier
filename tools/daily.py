@@ -93,10 +93,26 @@ def run(base: Path = ps.PROFILE_DIR, seen: Path = ta.STATE, tracker: Path = ta.T
             log(base, "no profile yet - import your CV in the tracker first")
             return {"error": "no profile"}
 
+        # Keep the profile in step with GitHub (new repos -> projects + technologies), then re-score what
+        # was already found, so new skills count before today's search.
+        try:
+            import github_import
+            user = github_import.username_from(profile["basics"].get("github") or "")
+            if user:
+                profile, gh = github_import.sync_profile(profile, user, use_claude=True,
+                                                         language=ps.detect_language(ps.profile_text(profile)),
+                                                         cache_dir=base / "cache")
+                ps.save_profile(profile, base)
+                log(base, f"github: {gh['repos']} repos, new projects {gh['new_repos']}, new fields {gh['domains']}")
+            rs = job_finder.rescore_seen(profile, seen)
+            log(base, f"re-scored found offers: {rs}")
+        except Exception as exc:  # noqa: BLE001 - never blocks the search
+            log(base, f"github sync / rescore skipped: {str(exc)[:160]}")
+
         found = {"queries": ps.search_queries(profile), "found": 0, "added": 0, "relevant": 0, "errors": []}
         for region in ([location] if location != "paris" else regions(base)):
             log(base, f"searching {region} ({', '.join(found['queries'])})")
-            r = job_finder.profile_search(profile, seen, tracker, region, pages=2, jobage=DAYS, progress=lambda m: None)
+            r = job_finder.profile_search(profile, seen, tracker, region, pages=3, jobage=DAYS, progress=lambda m: None)
             for k in ("found", "added", "relevant"):
                 found[k] += r[k]
             found["errors"] += r.get("errors", [])

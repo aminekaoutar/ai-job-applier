@@ -1191,7 +1191,7 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                 if location not in job_finder.LOCATIONS:
                     raise ValueError("unknown search area")
                 started = search_job.start(lambda progress: job_finder.profile_search(
-                    profile, seen, tracker, location, pages=2, progress=progress))
+                    profile, seen, tracker, location, pages=3, progress=progress))
                 return self._json(HTTPStatus.OK if started else HTTPStatus.CONFLICT,
                                   {"started": started, **search_job.status()})
 

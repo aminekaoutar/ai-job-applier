@@ -124,9 +124,18 @@ HW_PAGES = {
     "paris": ["mot-cle_ia-ville_paris-75000", "mot-cle_intelligence-artificielle-ville_paris-75000",
               "mot-cle_data-ville_paris-75000", "mot-cle_data-science-ville_paris-75000",
               "mot-cle_python-ville_paris-75000", "metier_data-scientist-ville_paris-75000",
-              "metier_developpeur-python-ville_paris-75000"],
+              "metier_developpeur-python-ville_paris-75000", "metier_data-engineer-ville_paris-75000",
+              "metier_developpeur-ia-ville_paris-75000", "metier_data-analyst-ville_paris-75000",
+              "metier_consultant-data-ville_paris-75000", "metier_developpeur-full-stack-ville_paris-75000"],
+    # Checked 2026-12-03 (each ~20 offers; page 2+ (?p=) is disallowed by robots.txt, so only page 1).
     "ile-de-france": ["mot-cle_ia-ville_courbevoie-92400", "mot-cle_ia-ville_levallois-perret-92300",
-                      "mot-cle_ia-ville_velizy-villacoublay-78140", "mot-cle_ia-ville_elancourt-78990"],
+                      "mot-cle_ia-ville_velizy-villacoublay-78140", "mot-cle_ia-ville_elancourt-78990",
+                      "mot-cle_ia-ville_puteaux-92800", "mot-cle_ia-ville_boulogne-billancourt-92100",
+                      "mot-cle_ia-ville_issy-les-moulineaux-92130", "mot-cle_ia-ville_nanterre-92000",
+                      "mot-cle_ia-ville_saint-denis-93200", "mot-cle_ia-ville_clamart-92140",
+                      "metier_data-engineer-ville_courbevoie-92400", "metier_data-engineer-ville_puteaux-92800",
+                      "metier_data-scientist-ville_courbevoie-92400", "metier_developpeur-python-ville_courbevoie-92400",
+                      "mot-cle_data-ville_courbevoie-92400", "mot-cle_python-ville_courbevoie-92400"],
 }
 HW_PAGES["france"] = HW_PAGES["paris"] + HW_PAGES["ile-de-france"] + [
     f"mot-cle_ia-ville_{c}" for c in ("lyon-69000", "toulouse-31000", "nantes-44000", "lille-59000", "bordeaux-33000")]
@@ -345,8 +354,38 @@ def fit_label(score: int) -> str:
     return "high" if score >= 60 else "medium" if score >= 30 else "low"
 
 
+def rescore_seen(profile: dict, seen: Path) -> dict:
+    """Score every stored offer again against the current profile (after new skills / GitHub projects):
+    its fit label, and offers skipped as irrelevant come back as "new" when they now fit."""
+    try:
+        doc = json.loads(seen.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"rescored": 0, "revived": 0}
+    jobs = doc.get("seen") if isinstance(doc, dict) and "seen" in doc else doc
+    if not isinstance(jobs, dict):
+        return {"rescored": 0, "revived": 0}
+    p_terms, targets = ps.profile_terms(profile), ps.target_words(profile)
+    changed = revived = 0
+    for job in jobs.values():
+        if not isinstance(job, dict) or not job.get("title"):
+            continue
+        score = ps.match_job(p_terms, targets, job["title"])["score"]
+        label = fit_label(score)
+        if job.get("fit") != label:
+            job["fit"] = label
+            changed += 1
+        if job.get("status") == "skipped" and score >= 20:
+            job["status"] = "new"
+            revived += 1
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, dir=seen.parent, encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=1)
+        tmp = fh.name
+    os.replace(tmp, seen)
+    return {"rescored": changed, "revived": revived}
+
+
 def profile_search(profile: dict, seen: Path, tracker: Path, location: str = "paris",
-                   pages: int = 2, progress=lambda msg: None, jobage: int = 30) -> dict:
+                   pages: int = 3, progress=lambda msg: None, jobage: int = 30, linkedin_pages: int = 5) -> dict:
     """Search with keywords from the profile, score each hit, store the new ones."""
     queries = ps.search_queries(profile)
     p_terms, targets = ps.profile_terms(profile), ps.target_words(profile)
@@ -364,7 +403,7 @@ def profile_search(profile: dict, seen: Path, tracker: Path, location: str = "pa
             if len(res) < 20:
                 break
         if use_linkedin:
-            for page in range(1, pages + 1):
+            for page in range(1, linkedin_pages + 1):  # 10 a page: up to 50 per keyword
                 res = linkedin_search(q, location, page, jobage)
                 hits += res
                 time.sleep(2)  # keep LinkedIn volume low

@@ -79,6 +79,13 @@ SYNONYMS = {
     "apprentissage profond": "deep learning", "traitement du langage naturel": "nlp",
     "traitement automatique du langage": "nlp", "vision par ordinateur": "computer vision",
     "large language model": "llm", "large language models": "llm", "llms": "llm",
+    # A job title names the field: "Data Engineer" is a data-engineering job, "Ingénieur IA" an AI one.
+    "data engineer": "data engineering", "ingenieur data": "data engineering", "data engineers": "data engineering",
+    "data scientist": "data science", "data scientists": "data science",
+    "ml engineer": "machine learning", "machine learning engineer": "machine learning",
+    "ai engineer": "generative ai", "ingenieur ia": "generative ai", "developpeur ia": "generative ai",
+    "genai": "generative ai", "gen ai": "generative ai",
+    "data analyst": "data analysis", "analyste data": "data analysis",
     "retrieval augmented generation": "rag", "retrieval-augmented generation": "rag",
     "model context protocol": "mcp", "base de donnees vectorielle": "vector database",
     "vector db": "vector database", "vector store": "vector database",
@@ -779,9 +786,25 @@ def profile_terms(profile: dict) -> set:
     return terms_in(profile_text(profile)) | {s for s in (fold(x) for x in profile["skills"]) if s}
 
 
+# Kinds of job a skill set qualifies for even without that past title (a Data Engineer title is a fit
+# for someone with Spark / ETL projects who was never called "data engineer").
+SKILL_ROLES = [
+    ({"data engineering", "spark", "pyspark", "etl", "big data", "airflow", "kafka", "hdfs", "data pipelines"},
+     "engineer developer"),
+    ({"machine learning", "data science", "scikit-learn", "pytorch", "tensorflow"}, "engineer scientist"),
+    ({"llm", "generative ai", "rag", "langchain", "ai agents"}, "engineer developer"),
+    ({"data analysis", "power bi", "tableau", "sql"}, "analyst"),
+]
+
+
 def target_words(profile: dict) -> set:
     titles = [profile["basics"]["headline"]] + [e["title"] for e in profile["experience"]] + [p["role"] for p in profile["projects"]]
-    return roles_in(" ".join(titles))
+    roles = roles_in(" ".join(titles))
+    have = profile_terms(profile)
+    for skills, kinds in SKILL_ROLES:
+        if have & skills:
+            roles |= roles_in(kinds)
+    return roles
 
 
 def match_job(profile_t: set, targets: set, title: str, extra: str = "") -> dict:
@@ -798,16 +821,20 @@ def match_job(profile_t: set, targets: set, title: str, extra: str = "") -> dict
     return {"score": round(min(score, 100)), "matched": matched, "missing": missing}
 
 
-def search_queries(profile: dict, limit: int = 8) -> list[str]:
-    """Search keywords that fit the profile: AI/data terms it has, then its recent job titles."""
-    preferred = ["generative ai", "llm", "ai agents", "agentic ai", "rag", "mlops", "machine learning",
-                 "deep learning", "nlp", "computer vision", "data science", "data engineering", "langchain",
-                 "pytorch", "python"]
+def search_queries(profile: dict, limit: int = 14) -> list[str]:
+    """Search keywords that fit the profile: the kinds of job its skills point to (AI engineer, data
+    engineer, data scientist, Python developer...), the AI/data terms it has, then its recent job titles."""
+    preferred = ["generative ai", "data engineering", "llm", "ai agents", "machine learning", "data science",
+                 "big data", "python", "agentic ai", "rag", "mlops", "deep learning", "nlp", "computer vision",
+                 "langchain", "pytorch"]
     have = profile_terms(profile)
     queries = [t for t in preferred if t in have]
+    if have & {"llm", "generative ai", "rag", "langchain", "machine learning"}:
+        queries.insert(1, "ai engineer")
     labels = {"generative ai": "IA générative", "ai agents": "agents IA", "agentic ai": "IA agentique",
               "machine learning": "machine learning engineer", "data science": "data scientist",
-              "data engineering": "data engineer", "python": "développeur python IA"}
+              "data engineering": "data engineer", "python": "développeur python", "ai engineer": "AI engineer",
+              "big data": "big data"}
     queries = [labels.get(q, q) for q in queries]
     for e in profile["experience"][:3]:
         t = re.sub(r"\(.*?\)|\b[hf]/[hf]\b", "", e["title"], flags=re.I).strip()
