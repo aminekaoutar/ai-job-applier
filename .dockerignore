@@ -1,0 +1,12 @@
+.git
+**/node_modules
+.claude/worktrees
+.claude/settings.local.json
+*.pdf
+*.aux
+*.log
+.env
+.env.*
+secrets/
+profile/
+job_scraper/

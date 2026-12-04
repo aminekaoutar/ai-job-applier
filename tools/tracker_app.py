@@ -531,6 +531,8 @@ def applied_rows(profile_dir: Path) -> list[dict]:
 def run_auto_apply(url: str, submit: bool, profile_dir: Path) -> dict:
     """One tools/auto_apply.py run; its last `RESULT {...}` line is the outcome."""
     cmd = [sys.executable, str(AUTO_APPLY), url, "--submit" if submit else "--no-submit", "--profile-dir", str(profile_dir)]
+    if in_docker():
+        cmd.append("--headless")  # no screen in a container: the headless browser does the whole run
     try:
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
@@ -545,7 +547,7 @@ def run_auto_apply(url: str, submit: bool, profile_dir: Path) -> dict:
 
 
 def in_docker() -> bool:
-    return Path("/.dockerenv").exists()
+    return Path("/.dockerenv").exists() or os.environ.get("AJA_IN_DOCKER") == "1"
 
 
 def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: threading.Lock,
@@ -584,8 +586,6 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
 
     def start_n_batch(count: int, order: str = "newest") -> dict:
         import apply_batch
-        if in_docker():
-            raise ValueError("Applying needs Chrome on your Mac - run the tracker there: python3 tools/tracker_app.py")
         if apply_queue.busy() or (n_batch["job"] and n_batch["job"].status()["running"]):
             raise ValueError("Applications are already running - wait for them or press Stop")
         if not 1 <= count <= 50:
@@ -924,9 +924,9 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                                                   "posting": "" if from_title else posting, "from_title": from_title,
                                                   "pdf": bool(pdf), "tailored": ps.list_tailored(profile_dir)})
 
-            if path in {"/api/apply/start", "/api/apply/login"} and in_docker():
-                raise ValueError("applying opens Chrome on your computer - run the tracker on your Mac "
-                                 "(python3 tools/tracker_app.py), not in Docker")
+            if path == "/api/apply/login" and in_docker():
+                raise ValueError("logging in opens a Chrome window - do it on your Mac (python3 tools/auto_apply.py "
+                                 "--login); applying itself runs headless in Docker")
 
             if path == "/api/apply/start":
                 keys = [str(k) for k in (body.get("keys") or [])][:200]

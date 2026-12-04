@@ -15,6 +15,7 @@ Jobs already prepared are skipped unless `force` is set.
 """
 
 import base64
+import os
 import json
 import re
 import shutil
@@ -76,7 +77,11 @@ def render_pdf(cv: dict, base: Path) -> Path | None:
             src.write_text(ps.render_cv(variant, photo), encoding="utf-8")
             tmp.unlink(missing_ok=True)
             try:
+                # In a container Chromium's sandbox has no user namespaces to use: it runs without it there
+                # (it only ever opens our own CV HTML file).
+                docker = Path("/.dockerenv").exists() or os.environ.get("AJA_IN_DOCKER") == "1"
                 subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                                *(["--no-sandbox", "--disable-dev-shm-usage"] if docker else []),
                                 f"--user-data-dir={d}/chrome", f"--print-to-pdf={tmp}", src.as_uri()],
                                capture_output=True, timeout=90)
             except (OSError, subprocess.TimeoutExpired):

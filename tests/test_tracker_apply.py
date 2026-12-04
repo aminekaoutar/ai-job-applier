@@ -108,11 +108,16 @@ class ApplyServer(unittest.TestCase):
         self.assertFalse(row.get("sent"))
         self.assertEqual(row["auto_apply"]["left"], ["Visa - not in profile"])
 
-    def test_refused_inside_docker(self):
+    def test_docker_login_refused_but_applying_runs_headless(self):
         with mock.patch.object(ta, "in_docker", lambda: True):
-            status, out = self.req("POST", "/api/apply/start", {"keys": [KEY]})
-        self.assertEqual(status, 400)
-        self.assertIn("Docker", out["error"])
+            status, out = self.req("POST", "/api/apply/login", {})
+            self.assertEqual(status, 400)
+            self.assertIn("Docker", out["error"])  # the login window needs a screen
+            with mock.patch.object(ta.subprocess, "run",
+                                   return_value=ta.subprocess.CompletedProcess([], 0, 'RESULT {"status": "expired"}', "")) as run:
+                res = ta.run_auto_apply("https://example.com/job", True, Path("/tmp"))
+        self.assertEqual(res["status"], "expired")
+        self.assertIn("--headless", run.call_args[0][0])
 
 
 if __name__ == "__main__":

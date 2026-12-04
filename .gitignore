@@ -122,3 +122,6 @@ company_research/*.json
 
 # Brainstorm mockups (superpowers visual companion) - never ship
 .superpowers/
+
+# Docker: secrets copied from the Keychain by tools/docker_env.py (site account passwords). Never commit.
+secrets/

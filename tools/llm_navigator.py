@@ -157,22 +157,56 @@ def site_key(url: str) -> str:
     return ".".join(parts[-keep:]) if len(parts) >= keep else host
 
 
+def _secrets_file() -> Path:
+    """Docker (no Keychain): site passwords live in $AJA_SECRETS_DIR/site_passwords.json (mode 600),
+    the gitignored secrets/ folder on the host. On the Mac it is read too (accounts made in Docker)."""
+    return Path(os.environ.get("AJA_SECRETS_DIR") or ps.ROOT / "secrets") / "site_passwords.json"
+
+
+def _file_passwords() -> dict:
+    try:
+        data = json.loads(_secrets_file().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_file_password(account: str, pwd: str) -> bool:
+    path = _secrets_file()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        data = {**_file_passwords(), account: pwd}
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        return True
+    except OSError:
+        return False
+
+
 def site_password(url: str, create: bool = True) -> str | None:
-    """The password for this site's account: from the Keychain, or a new strong one saved there."""
+    """The password for this site's account: macOS Keychain (or, in Docker, the secrets file), or a new
+    strong one saved there."""
     account = site_key(url)
-    if sys.platform != "darwin" or not account:
+    if not account:
         return None
-    r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
-                       capture_output=True, text=True)
-    if r.returncode == 0 and r.stdout.strip():
-        return r.stdout.strip()
+    if sys.platform == "darwin":
+        r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    if (stored := _file_passwords().get(account)):
+        return stored
     if not create:
         return None
     alphabet = string.ascii_letters + string.digits
     pwd = "".join(secrets.choice(alphabet) for _ in range(14)) + "aZ7!"
-    w = subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", pwd],
-                       capture_output=True, text=True)
-    if w.returncode != 0:
+    if sys.platform == "darwin":
+        w = subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", pwd],
+                           capture_output=True, text=True)
+        if w.returncode != 0:
+            return None
+    elif not _save_file_password(account, pwd):
         return None
     _note_account(account)
     return pwd

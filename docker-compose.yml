@@ -1,0 +1,63 @@
+# Run the project from Docker.
+#
+#   python3 tools/docker_env.py           once, on the Mac: Keychain secrets -> .env + secrets/ (gitignored)
+#   docker compose build                  build the image (first time ~10 min: LaTeX + Chromium)
+#   docker compose run --rm app claude    log in to Claude Code once (kept in the claude-home volume)
+#   docker compose up -d                  tracker (http://localhost:8765) + scheduler
+#   docker compose logs -f scheduler      what the daily search / recruiter-mail checks did
+#   docker compose down                   stop everything
+#   docker compose run --rm test          the test suite + LaTeX smoke compiles
+#
+# The repo is bind-mounted: profile/, CVs and the application log stay on the Mac.
+# Ports are published on 127.0.0.1 only - the workspace holds personal data.
+
+x-common: &common
+  build:
+    context: .
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  image: ai-job-applier:latest
+  working_dir: /workspace
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - ./:/workspace
+    - ./secrets:/secrets
+    - claude-home:/home/app/.claude
+  shm_size: "1gb"   # Chromium needs more than Docker's default 64 MB of shared memory
+
+services:
+  # The tracker web app (dashboard, Send list, "Apply to N jobs") at http://localhost:8765.
+  tracker:
+    <<: *common
+    container_name: ai-job-applier-tracker
+    ports:
+      - "127.0.0.1:8765:8765"
+    command: ["python3", "-u", "docker/tracker.py", "--port", "8765"]
+    restart: unless-stopped
+
+  # Timed jobs instead of the Mac's launchd: daily search + preparation at 08:30,
+  # recruiter-mail forwarding at 08:00, 11:00, 14:00, 17:00 and 20:00 (Europe/Paris).
+  scheduler:
+    <<: *common
+    container_name: ai-job-applier-scheduler
+    command: ["python3", "-u", "docker/scheduler.py"]
+    restart: unless-stopped
+
+  # A shell / Claude Code in the workspace: `docker compose run --rm app` (or `... app claude`).
+  app:
+    <<: *common
+    profiles: ["tools"]
+    stdin_open: true
+    tty: true
+    command: ["bash"]
+
+  test:
+    <<: *common
+    profiles: ["test"]
+    command: ["bash", "docker/test.sh"]
+
+volumes:
+  claude-home:
