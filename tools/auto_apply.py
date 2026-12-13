@@ -332,6 +332,39 @@ def unwanted_contract(title: str, posting: str, wanted: str) -> str | None:
     return None
 
 
+SENIOR_TITLE = re.compile(
+    r"\b(senior|sr\.?|lead|principal|staff|head of|director|directeur|directrice|manager|architecte?|expert|experte|"
+    r"confirm[ée]e?s?|chef de projet|responsable)\b", re.I)
+# "5 ans d'expérience", "minimum 4 ans", "3 à 5 ans d'expérience", "4+ years of experience", "at least 5 years"
+YEARS = re.compile(
+    r"(?:(?:minimum|au moins|at least|min\.?)\s*)?(\d{1,2})\s*(?:\+|ans?|years?|yrs?)?\s*(?:(?:à|a|-|to)\s*(\d{1,2})\s*)?"
+    r"(?:\+\s*)?(?:ans?|years?|yrs?)\b[^.\n]{0,40}?\b(?:d['’]\s*exp[ée]rience|de exp|exp[ée]rience|experience|xp)\b", re.I)
+
+
+def required_years(text: str) -> int | None:
+    """The smallest experience requirement a posting states ("3 à 5 ans d'expérience" -> 3), or None."""
+    found = []
+    for m in YEARS.finditer(text or ""):
+        n = int(m.group(1))
+        if 0 < n <= 25:
+            found.append(n)
+    return min(found) if found else None
+
+
+def too_senior(title: str, posting: str, max_years) -> str | None:
+    """Why the offer is above the candidate's level (answers.json max_experience_years), or None."""
+    try:
+        limit = int(str(max_years).strip())
+    except (TypeError, ValueError):
+        return None
+    if (m := SENIOR_TITLE.search(title or "")):
+        return f"senior title ({m.group(0)})"
+    years = required_years(posting)
+    if years is not None and years > limit:
+        return f"asks {years}+ years of experience (you set {limit} max)"
+    return None
+
+
 def posting_language(posting: str) -> str:
     """'French' or 'English' - the language the whole application is written in."""
     return ps.detect_language(posting) if posting.strip() else "French"
@@ -571,6 +604,7 @@ ANSWER_KEYS = {
     "work_authorization": "Right to work, e.g. 'Authorised to work in France (carte de séjour); needs a permit for CH and LU'",
     "needs_sponsorship": "Needs visa sponsorship / a new work authorisation from the employer? 'yes' / 'no'",
     "contract_wanted": "Contracts you want, e.g. 'CDI only' - other offers (stage, alternance, freelance) are skipped",
+    "max_experience_years": "Most years of experience an offer may ask for, e.g. '3' - senior / lead titles and offers asking more are skipped",
     "relocation": "Willing to relocate? e.g. 'yes - Paris, Luxembourg, Geneva'",
     "remote_preference": "Remote preference, e.g. 'hybrid'",
     "driving_licence": "Driving licence? 'yes' / 'no'",
@@ -1409,7 +1443,9 @@ def main(argv=None) -> int:
         language = posting_language(posting)
         title = job.get("title") or (page.title() or "")
         if (kind := unwanted_contract(title, posting, str(standing.get("contract_wanted") or ""))):
-            return finish("not_wanted", True, why=f"{kind} offer - you are looking for a CDI only; not applied")
+            return finish("not_wanted", True, why=f"{kind} offer - not a contract you want; not applied")
+        if (why := too_senior(title, posting, standing.get("max_experience_years"))):
+            return finish("not_wanted", True, why=f"above your level: {why}; not applied")
 
         page, state = follow_apply(page, ctx)
         if state == "easy_apply":

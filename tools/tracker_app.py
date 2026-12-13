@@ -806,6 +806,24 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                 pdf = profile_dir / "tailored" / f"{cv_id}.pdf"
                 if not re.fullmatch(r"[a-z0-9-]+", cv_id) or not pdf.is_file():
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "no PDF for this CV yet"})
+                if qs.get("download"):
+                    # A file download named after the job, e.g. "CV Amine Kaoutar - Meritis - Developpeur Python.pdf".
+                    meta = ps.load_tailored(cv_id, profile_dir) or {}
+                    name = " - ".join(x for x in ("CV " + ((meta.get("basics") or {}).get("name") or "").strip(),
+                                                  meta.get("company") or "", meta.get("job_title") or "") if x.strip())
+                    import unicodedata  # accents out (safe header), capitals kept
+                    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+                    name = re.sub(r"[^\w .,()-]+", "", name).strip()[:120] or "CV"
+                    data = pdf.read_bytes()
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/pdf")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Content-Disposition", f'attachment; filename="{name}.pdf"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 return self._send(HTTPStatus.OK, pdf.read_bytes(), "application/pdf")
             if url.path == "/profile/photo.png":
                 photo = profile_dir / "photo.png"
@@ -896,7 +914,10 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
                     raise ValueError("paste the job description (or fetch it) first")
                 opp = find_opportunity(str(body["opportunity"])) if body.get("opportunity") else None
                 cv = build_cv(profile, posting, body, opp)
-                return self._json(HTTPStatus.OK, {"cv": {k: v for k, v in cv.items() if k != "posting"},
+                pdf = batch.render_pdf(cv, profile_dir)  # a real file to download, not just a page to print
+                cv = ps.load_tailored(cv["id"], profile_dir) or cv  # render_pdf may have fitted it to one page
+                return self._json(HTTPStatus.OK, {"cv": {**{k: v for k, v in cv.items() if k != "posting"},
+                                                         "pdf": bool(pdf)},
                                                   "tailored": ps.list_tailored(profile_dir)})
 
             if path == "/api/cv/for-opportunity":

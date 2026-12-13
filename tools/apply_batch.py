@@ -69,7 +69,9 @@ def candidates(profile_dir: Path = ps.PROFILE_DIR, order: str = "newest", seen_p
     first. Prepared jobs (profile/outreach) and found-but-not-prepared ones (job_scraper/seen_jobs.json,
     high/medium fit only - auto_apply builds their CV itself) both count."""
     done = tried(profile_dir)
-    wanted = str(aa.load_answers(profile_dir).get("contract_wanted") or "")
+    answers = aa.load_answers(profile_dir)
+    wanted = str(answers.get("contract_wanted") or "")
+    max_years = answers.get("max_experience_years")
     seen = _seen(seen_path or profile_dir.parent / "job_scraper" / "seen_jobs.json")  # next to this profile
     pool: dict[str, dict] = {}
     for path in (profile_dir / "outreach").glob("*.json"):
@@ -98,6 +100,8 @@ def candidates(profile_dir: Path = ps.PROFILE_DIR, order: str = "newest", seen_p
         if any(host == h or host.endswith("." + h) for h in SKIP_HOSTS):
             continue
         if aa.unwanted_contract(str(r["title"] or ""), r["posting"], wanted):
+            continue
+        if aa.too_senior(str(r["title"] or ""), r["posting"], max_years):
             continue
         rows.append({k: r[k] for k in ("key", "url", "company", "title", "match", "portal", "date")})
     if order == "match":

@@ -1372,7 +1372,8 @@ function jobCard(o, below) {
 function showResult(cv, o, fromTitle) {
   jobCard(o, (fromTitle ? `<div class="warn">This posting could not be read, so the CV was tailored to the <b>job title only</b>. Paste the description on the left and click <b>Build tailored CV</b> for a sharper match.</div>` : "") + `<div class="sec-title"><div><h2>Your CV for ${esc(cv.company || "this job")}</h2>
         <p class="muted" style="margin:4px 0 0">${cv.coverage != null ? `<b class="num">${esc(cv.matched.length)}/${esc(cv.terms_total)}</b> of the skills this posting names are in your profile (${esc(cv.coverage)}%). ` : "No known skills detected in this posting. "}${esc(cv.language)}${cv.polished ? " · polished by Claude" : ""}</p></div>
-        <a class="btn primary" href="/cv/${encodeURIComponent(cv.id)}" target="_blank" rel="noopener">${icon("printer")} Open &amp; save as PDF</a></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${cv.pdf ? `<a class="btn primary" href="/cv/${encodeURIComponent(cv.id)}.pdf?download=1">${icon("file")} Download PDF</a>` : ""}
+        <a class="btn${cv.pdf ? "" : " primary"}" href="/cv/${encodeURIComponent(cv.id)}" target="_blank" rel="noopener">${icon("printer")} ${cv.pdf ? "Open" : "Open &amp; save as PDF"}</a></div></div>
       <h3>You have</h3><div class="chips">${cv.matched.map(t => `<span class="chip ok">${esc(t)}</span>`).join("") || `<span class="muted">none detected</span>`}</div>
       <h3 style="margin-top:14px">Asked for, not in your profile</h3><div class="chips">${cv.missing.map(t => `<span class="chip gap">${esc(t)}</span>`).join("") || `<span class="muted">nothing - full coverage</span>`}</div>
       <p class="muted" style="font-size:13px">Really have one of these? Add it to your profile (or import the GitHub repo that shows it) and rebuild. Never add what you don't have.</p>
@@ -1412,7 +1413,8 @@ $("#b-build").addEventListener("click", async () => {
     showResult(cv, o); renderOutreach(o || null, false); $("#b-status").textContent = ""; load();
     return;
     $("#b-result").innerHTML = `<div class="sec-title"><h2 style="margin:0">${esc(cv.company || "Tailored CV")} — ${esc(cv.job_title || "")}</h2>
-        <a class="btn primary" href="/cv/${encodeURIComponent(cv.id)}" target="_blank" rel="noopener">Open &amp; print to PDF</a></div>
+        <div style="display:flex;gap:8px">${cv.pdf ? `<a class="btn primary" href="/cv/${encodeURIComponent(cv.id)}.pdf?download=1">Download PDF</a>` : ""}
+        <a class="btn" href="/cv/${encodeURIComponent(cv.id)}" target="_blank" rel="noopener">Open &amp; print to PDF</a></div></div>
       <p class="muted" style="margin-top:0">${cv.coverage != null ? `<b>${esc(cv.matched.length)} of ${esc(cv.terms_total)}</b> skills the posting names are in your profile (${esc(cv.coverage)}%). ` : "No known skills detected in this posting. "}Language: ${esc(cv.language)}${cv.polished ? " · wording polished by Claude" : ""}. Use your browser's Print → Save as PDF.</p>
       <h3>In your profile</h3><div class="chips">${cv.matched.map(t => `<span class="chip ok">${esc(t)}</span>`).join("") || `<span class="muted">none detected</span>`}</div>
       <h3 style="margin-top:12px">Asked for, not in your profile</h3><div class="chips">${cv.missing.map(t => `<span class="chip gap">${esc(t)}</span>`).join("") || `<span class="muted">nothing - full coverage</span>`}</div>
@@ -1919,7 +1921,7 @@ function renderDrawer() {
 
     <section class="panel dw-sec"><div class="sec-title" style="margin-bottom:8px"><h3 style="margin:0">Your CV for this job</h3>
         <span style="display:flex;gap:6px;flex-wrap:wrap">
-          ${cv.pdf ? `<a class="btn small primary" href="/cv/${encodeURIComponent(cv.id)}.pdf" target="_blank" rel="noopener">${icon("file")} PDF to attach</a>` : ""}
+          ${cv.pdf ? `<a class="btn small primary" href="/cv/${encodeURIComponent(cv.id)}.pdf?download=1">${icon("file")} Download PDF</a>` : ""}
           <button class="btn small" id="dw-polish" title="Rephrase your bullets for this job with Claude (your own facts only)">${icon("wand")} ${cv.polished ? "Re-polish" : "Polish with Claude"}</button>
           <button class="btn small" id="dw-edit">Open in builder</button></span></div>
       <p class="muted" style="margin:0 0 8px">${cv.coverage != null ? `<b class="num">${esc((cv.matched || []).length)}/${esc(cv.terms_total)}</b> skills the posting asks for are on your CV (${esc(cv.coverage)}%)` : "No known skills detected in the posting"}${cv.polished ? " · polished" : ""}${cv.from_title ? " · tailored from the title (posting unreadable)" : ""}</p>

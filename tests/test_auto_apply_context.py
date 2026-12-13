@@ -147,6 +147,28 @@ class ContractFilter(unittest.TestCase):
         self.assertIsNone(aa.unwanted_contract("Stage IA", "", ""))  # no preference: nothing skipped
 
 
+class Seniority(unittest.TestCase):
+    def test_level_filter(self):
+        cases = [("Data Engineer H/F", "2 ans d'expérience minimum", None),
+                 ("AI Engineer", "3 à 5 ans d'expérience", None),            # the minimum (3) counts
+                 ("Développeur IA", "Fondée il y a 10 ans, notre société", None),  # not about experience
+                 ("Développeur Python", "Vous avez 5 ans d'expérience minimum", "5+"),
+                 ("AI Engineer", "4+ years of experience with LLMs", "4+"),
+                 ("Data Scientist", "at least 5 years of professional experience", "5+"),
+                 ("Senior Data Engineer", "", "Senior"), ("Lead Dev Python", "", "Lead"),
+                 ("Développeur Python Confirmé", "", "Confirmé")]
+        for title, posting, expect in cases:
+            got = aa.too_senior(title, posting, "3")
+            if expect is None:
+                self.assertIsNone(got, title)
+            else:
+                self.assertIn(expect, got or "", title)
+
+    def test_no_limit_set_means_no_filter(self):
+        self.assertIsNone(aa.too_senior("Senior AI Engineer", "10 ans d'expérience", ""))
+        self.assertEqual(aa.required_years("Bac+5 avec 2 à 4 ans d'expérience"), 2)
+
+
 class AnswerContext(unittest.TestCase):
     def test_prompt_carries_language_posting_github_and_residence_facts(self):
         seen = {}
