@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -49,10 +50,27 @@ def find_bun() -> str | None:
     return str(home) if home.is_file() else None
 
 
-def _get_json(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/ld+json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return json.loads(r.read().decode("utf-8"))
+RETRY_TIMEOUTS = (20, 40, 60)  # a slow answer gets more time; a dead link does not get retried
+
+
+def _get_json(url: str, timeouts=RETRY_TIMEOUTS, pause: float = 3.0):
+    """GET JSON, retrying a timeout, a dropped connection, a 429 or a 5xx with a longer timeout each time
+    (Free-Work sometimes takes over 20 s on one keyword). Other HTTP errors (404...) fail at once."""
+    last = None
+    for i, timeout in enumerate(timeouts):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/ld+json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 and exc.code < 500:
+                raise
+            last = exc
+        except (TimeoutError, urllib.error.URLError, ConnectionError, OSError) as exc:
+            last = exc
+        if i < len(timeouts) - 1:
+            time.sleep(pause * (i + 1))
+    raise TimeoutError(f"no answer after {len(timeouts)} tries ({last})")
 
 
 def html_text(markup: str) -> str:
@@ -397,7 +415,7 @@ def profile_search(profile: dict, seen: Path, tracker: Path, location: str = "pa
             try:
                 res = freework_search(q, location, page, jobage)
             except Exception as exc:
-                errors.append(f"Free-Work '{q}': {exc}")
+                errors.append(f"Free-Work '{q}': {exc} - skipped this keyword, the others still ran")
                 break
             hits += res
             if len(res) < 20:
