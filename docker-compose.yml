@@ -27,6 +27,7 @@ x-common: &common
     - ./secrets:/secrets
     - claude-home:/home/app/.claude
   shm_size: "1gb"   # Chromium needs more than Docker's default 64 MB of shared memory
+  init: true        # a tiny init reaps finished browser processes (no zombie Chromium)
 
 services:
   # The tracker web app (dashboard, Send list, "Apply to N jobs") at http://localhost:8765.

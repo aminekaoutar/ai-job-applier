@@ -593,8 +593,10 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
             raise ValueError(why)
         if not 1 <= count <= 50:
             raise ValueError("Pick between 1 and 50 jobs")
-        job = apply_batch.Batch(count, profile_dir, order="match" if order == "match" else "newest",
-                                runner=lambda j: apply_one(j["key"], j["url"], True, apply_batch.run_one(j["url"])))
+        job = apply_batch.Batch(count, profile_dir, order="match" if order == "match" else "newest")
+        # Same record-keeping as the Send list's Apply, with live steps and an instant Stop.
+        job.runner = lambda j: apply_one(j["key"], j["url"], True,
+                                         apply_batch.run_one(j["url"], on_line=job.on_line, cancel=job.cancelled))
         n_batch["job"] = job
         threading.Thread(target=job.run, kwargs={"log": lambda *_: None}, daemon=True).start()
         return job.status()

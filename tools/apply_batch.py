@@ -17,6 +17,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
+import signal
+import re
+import os
 import subprocess
 import sys
 import threading
@@ -111,20 +115,57 @@ def candidates(profile_dir: Path = ps.PROFILE_DIR, order: str = "newest", seen_p
     return rows
 
 
-def run_one(url: str, submit: bool = True, timeout: int = 660) -> dict:
-    """One headless auto_apply run (its own 10-minute cap; this timeout is only a safety net)."""
-    cmd = [sys.executable, str(ROOT / "tools" / "auto_apply.py"), url, "--submit" if submit else "--no-submit", "--headless"]
+STEP_LINE = re.compile(r"^\s*(✓|✗|!|\[ai step|asking Claude|reading the code|code received|Handed over|Form page|"
+                       r"Posting language|Applying with|WAITING)", re.I)
+
+
+def _kill(proc: subprocess.Popen) -> None:
+    """Stop the run and the browser it started (its own process group)."""
     try:
-        done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "why": "gave up after 11 minutes"}
-    for line in reversed(done.stdout.splitlines()):
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=10)
+    except (ProcessLookupError, subprocess.TimeoutExpired, OSError):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, OSError):
+            pass
+
+
+def run_one(url: str, submit: bool = True, timeout: int = 660, on_line=None, cancel=None, cmd=None) -> dict:
+    """One headless auto_apply run (its own 10-minute cap; `timeout` is only a safety net).
+    on_line(text) gets each progress line as it happens; cancel() -> True stops the run at once."""
+    cmd = cmd or [sys.executable, "-u", str(ROOT / "tools" / "auto_apply.py"), url,
+                  "--submit" if submit else "--no-submit", "--headless"]
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            stdin=subprocess.DEVNULL, start_new_session=True, bufsize=1)
+    lines: list[str] = []
+
+    def read():
+        for line in proc.stdout:
+            lines.append(line.rstrip("\n"))
+            if on_line and STEP_LINE.search(line):
+                on_line(line.strip()[:160])
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    deadline = time.time() + timeout
+    while proc.poll() is None:
+        if cancel and cancel():
+            _kill(proc)
+            reader.join(timeout=5)
+            return {"status": "cancelled", "why": "stopped by you - nothing was submitted after the stop"}
+        if time.time() > deadline:
+            _kill(proc)
+            reader.join(timeout=5)
+            return {"status": "error", "why": "gave up after 11 minutes"}
+        time.sleep(0.5)
+    reader.join(timeout=10)
+    for line in reversed(lines):
         if line.startswith("RESULT "):
             try:
                 return json.loads(line[7:])
             except json.JSONDecodeError:
                 break
-    return {"status": "error", "why": (done.stderr or done.stdout or "auto_apply failed").strip()[-300:]}
+    return {"status": "error", "why": "\n".join(lines[-6:])[-300:] or "auto_apply failed"}
 
 
 class Batch:
@@ -132,9 +173,10 @@ class Batch:
 
     def __init__(self, target: int, profile_dir: Path = ps.PROFILE_DIR, runner=None, max_factor: int = 3,
                  order: str = "newest"):
-        """runner(job) -> auto_apply's RESULT dict; default: run_one(job['url'])."""
+        """runner(job) -> auto_apply's RESULT dict; default: run_one(job['url']) with live steps and Stop."""
         self.target, self.profile_dir, self.order = max(1, int(target)), profile_dir, order
-        self.runner = runner or (lambda job: run_one(job["url"]))
+        self.runner = runner or (lambda job: run_one(job["url"], on_line=self.on_line, cancel=self.cancelled))
+        self.step = ""
         self.max_tries = self.target * max_factor
         self.sent, self.results, self.current, self.running, self.stopped = 0, [], None, False, False
         self.lock = threading.Lock()
@@ -142,11 +184,21 @@ class Batch:
     def status(self) -> dict:
         with self.lock:
             return {"target": self.target, "sent": self.sent, "tried": len(self.results), "running": self.running,
-                    "current": self.current, "stopped": self.stopped, "results": list(self.results[-50:])}
+                    "current": self.current, "step": self.step, "stopped": self.stopped,
+                    "results": list(self.results[-50:])}
 
     def stop(self) -> None:
+        """Stops the run at once: the job in progress is killed (run_one polls cancelled())."""
         with self.lock:
             self.stopped = True
+
+    def cancelled(self) -> bool:
+        with self.lock:
+            return self.stopped
+
+    def on_line(self, text: str) -> None:
+        with self.lock:
+            self.step = text
 
     def run(self, log=print) -> dict:
         with self.lock:
@@ -157,6 +209,7 @@ class Batch:
                     if self.stopped or self.sent >= self.target or len(self.results) >= self.max_tries:
                         break
                     self.current = {k: job[k] for k in ("company", "title", "url")}
+                    self.step = "opening the offer"
                 log(f"[{len(self.results) + 1}] {job['company']} - {job['title'][:60]}")
                 res = self.runner(job)
                 row = {**self.current, "status": res.get("status", "error"), "why": res.get("why", ""),
@@ -168,7 +221,7 @@ class Batch:
                 log(f"    -> {row['status']}{(' - ' + row['why'][:100]) if row['why'] else ''}  ({self.sent}/{self.target} sent)")
         finally:
             with self.lock:
-                self.running, self.current = False, None
+                self.running, self.current, self.step = False, None, ""
         return self.status()
 
 

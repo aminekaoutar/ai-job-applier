@@ -62,6 +62,27 @@ class NewestFirst(unittest.TestCase):
         self.assertEqual(best, ["old", "fresh"])
 
 
+class LiveStepsAndStop(unittest.TestCase):
+    SLOW = ("import time,sys\n"
+            "print('Form page: https://x', flush=True)\n"
+            "print('  asking Claude about 3 field(s)...', flush=True)\n"
+            "time.sleep(30)\n"
+            "print('RESULT {\"status\": \"submitted\"}')\n")
+
+    def test_steps_stream_and_stop_kills_the_run_at_once(self):
+        import time as _t
+        steps, start = [], _t.time()
+        res = ab.run_one("u", cmd=[sys.executable, "-u", "-c", self.SLOW], on_line=steps.append,
+                         cancel=lambda: bool(steps) and _t.time() - start > 1.5)
+        self.assertEqual(res["status"], "cancelled")
+        self.assertLess(_t.time() - start, 15)  # not the 30 s the job wanted
+        self.assertTrue(any("asking Claude" in s for s in steps))
+
+    def test_result_line_is_read(self):
+        res = ab.run_one("u", cmd=[sys.executable, "-c", "print('RESULT {\"status\": \"expired\"}')"])
+        self.assertEqual(res["status"], "expired")
+
+
 class BatchRun(unittest.TestCase):
     def run_batch(self, outcomes, target, n_jobs=10):
         with tempfile.TemporaryDirectory() as d:

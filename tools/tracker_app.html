@@ -1013,9 +1013,10 @@ async function pollApplyN() {
   $("#applyn-start").disabled = !!(b && b.running);
   if (b && b.running) {
     const cur = b.current ? ` · now: <b>${esc(b.current.company)}</b> - ${esc(b.current.title)}` : "";
-    $("#applyn-status").innerHTML = `<span class="busy">${b.sent}/${b.target} sent</span> · ${b.tried} tried${cur}`;
+    const step = b.step ? `<div class="muted" style="font-size:12px;margin-top:4px">${b.stopped ? "stopping…" : esc(b.step)}</div>` : "";
+    $("#applyn-status").innerHTML = `<span class="busy">${b.sent}/${b.target} sent</span> · ${b.tried} tried${cur}${step}`;
     loadApplied();
-    setTimeout(pollApplyN, 4000);
+    setTimeout(pollApplyN, 2000);
   } else if (b) {
     $("#applyn-status").textContent = `${b.stopped ? "Stopped" : "Finished"}: ${b.sent} of ${b.target} sent (${b.tried} offers tried). ${s.available} offers left to try.`;
     loadApplied();
@@ -1031,7 +1032,7 @@ $("#applyn-start").addEventListener("click", async () => {
   catch (e) { toast(e.message || String(e)); }
 });
 $("#applyn-stop").addEventListener("click", async () => {
-  await api("/api/apply/batch/stop", {}); toast("Stopping after the current offer"); pollApplyN();
+  await api("/api/apply/batch/stop", {}); toast("Stopping now - the offer in progress is cancelled"); pollApplyN();
 });
 pollApplyN();
 
