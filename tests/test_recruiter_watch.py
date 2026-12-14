@@ -137,6 +137,20 @@ class Watch(unittest.TestCase):
                                     "me@example.com", "jobs@example.com")
         self.assertNotIn("\n", out["Subject"])
 
+    def test_rejections_are_not_forwarded(self):
+        msgs = [mail("rh@acme.fr", "Votre candidature", "Nous ne donnerons pas suite.", "<r1@acme>"),
+                mail("Manon Rousset <m.rousset@fms.fr>", "Entretien", "Seriez-vous disponible jeudi ?", "<i1@fms>")]
+
+        def llm(prompt):
+            if "acme" in prompt:
+                return {"recruiter": True, "kind": "rejection", "company": "Acme", "summary": "No."}
+            return {"recruiter": True, "kind": "interview", "company": "FMS", "summary": "Interview Thursday."}
+        stats = rw.run_once(ask=llm, imap_factory=FakeIMAP(msgs), smtp_factory=FakeSMTP,
+                            state_path=self.state, log=lambda *_: None)
+        self.assertEqual(stats["forwarded"], 1)
+        self.assertEqual(stats["not_forwarded"], 1)
+        self.assertEqual([m["Subject"].split("]")[0] for m in FakeSMTP.sent], ["[Recruiter · interview"])
+
     def test_our_own_notifications_are_never_processed(self):
         m = email.message_from_bytes(MESSAGES[0])
         m[rw.TAG] = "recruiter-forward"

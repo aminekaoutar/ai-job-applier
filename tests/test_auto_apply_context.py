@@ -195,6 +195,19 @@ class AnswerContext(unittest.TestCase):
         self.assertIn("pipelines with Airflow", p)
         self.assertNotIn("auto_submit", p.split("<standing_answers>")[1])  # only answer keys reach Claude
 
+    def test_salary_is_always_answered(self):
+        seen = {}
+
+        def fake_run(prompt, schema, timeout=300, task="claude"):
+            seen["p"] = prompt
+            return {"answers": [], "unanswered": []}
+        with mock.patch.object(aa.ps, "run_claude", side_effect=fake_run):
+            aa.claude_answers([{"id": "f1", "kind": "text", "label": "Prétentions salariales"}], FR_PROFILE, {},
+                              {"salary_expectation": "42 000 € brut annuel"}, {})
+        self.assertIn("never left for the candidate", seen["p"])
+        self.assertIn("middle of that range", seen["p"])
+        self.assertIn("42 000", seen["p"])
+
     def test_optional_boxes_and_social_links_rules(self):
         prompts = []
 

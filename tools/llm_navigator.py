@@ -111,6 +111,9 @@ Rules:
   free-text one gets "N/A". Never make up a link or handle.
 - LinkedIn: never click Easy Apply and never fill anything on linkedin.com.
 - A CAPTCHA, an "are you human" check, or a code sent by SMS: give_up.
+- Salary / daily rate (TJM) is never a reason to give up: if the posting states a range, enter its middle;
+  otherwise use salary_expectation (CDI) or daily_rate (freelance) from <standing_answers>. Number-only
+  fields get the number alone (e.g. 42000).
 - Accounts: {account_rule} Use the action fill_password on every password field - the tool types the
   stored password, you never see it. A "confirm your email" link or code arrives in the job mailbox: use
   email_code on a code field.

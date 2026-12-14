@@ -648,6 +648,10 @@ Rules:
   "unanswered" with a short reason. Salary, daily rate, notice period, start date, nationality,
   residence permit, right to work, visa / sponsorship, relocation and gender are answered ONLY from
   the standing answers; ethnicity, disability and age are always left unanswered.
+- Salary / daily rate (TJM) questions are always answered, never left for the candidate: if the job
+  posting states a salary or TJM range, answer the middle of that range; otherwise use the standing
+  answer (salary_expectation for a CDI, daily_rate for freelance). A number-only field gets the number
+  alone (e.g. 42000); a select gets the option that contains that amount.
 - Right-to-work questions ("Are you authorised to work in France?", "Avez-vous une autorisation de
   travail ?", "Do you need sponsorship?"): answer from work_authorization, needs_sponsorship,
   residence_permit and permit_valid_until; leave unanswered if those do not settle it.

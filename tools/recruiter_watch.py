@@ -61,6 +61,10 @@ HUMAN_HINT = re.compile(r"(entretien|interview|rendez-vous|disponibilit|échange
                         r"question|complément|test technique|proposition|malheureusement|unfortunately)", re.I)
 BOARDS = re.compile(r"@([\w.-]+\.)?(hellowork|regionsjob|welcometothejungle|indeed|free-work|apec|francetravail)\.", re.I)
 
+# What reaches the personal inbox: good news and things to act on. Rejections and anything else stay in
+# the job mailbox (the candidate's choice).
+FORWARD_KINDS = {"interview", "next_step", "offer", "question"}
+
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -80,7 +84,8 @@ step, rejection, offer), including a recruiter's message relayed by a job board.
 automated receipts ("we received your application"), job alerts, newsletters, marketing, account or
 security mail.
 
-kind: interview | question | next_step | rejection | offer | other.
+kind: interview | question | next_step | rejection | offer | other. "rejection" for any no / not retained /
+"we will keep your profile" / "the position is filled", even when phrased kindly.
 summary: one or two short sentences in English saying who writes and what they want (dates, deadlines).
 
 <from>{sender}</from>
@@ -236,6 +241,10 @@ def run_once(dry_run: bool = False, ask=None, imap_factory=imaplib.IMAP4_SSL, sm
                 if not verdict.get("recruiter"):
                     stats["not_recruiter"] += 1
                     log(f"  no    {subject[:70]}  (LLM: not a recruiter)")
+                elif verdict.get("kind") not in FORWARD_KINDS:
+                    # Only good news / something to act on reaches the personal inbox, never rejections.
+                    stats["not_forwarded"] = stats.get("not_forwarded", 0) + 1
+                    log(f"  keep  {subject[:70]}  [{verdict.get('kind')}] not forwarded")
                 else:
                     log(f"  FWD   {subject[:70]}  [{verdict.get('kind')}] {verdict.get('summary', '')[:80]}")
                     if not dry_run:
