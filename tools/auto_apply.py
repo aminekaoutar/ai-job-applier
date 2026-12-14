@@ -105,6 +105,9 @@ SMS_CODE = re.compile(r"(code[^.]{0,40}(par|via) sms|sms[^.]{0,40}code|code[^.]{
                       r"(numéro|téléphone|portable|mobile|phone)|text message with a code)", re.I)
 # Free-Work and others redirect a closed offer to their job search with ?expire=1.
 EXPIRED_URL = re.compile(r"[?&]expired?=(1|true)\b", re.I)
+# The board's job search. When OPENING an offer lands here, the offer is closed. After a submit click on
+# HelloWork it is the opposite: HelloWork sends a candidate to similar offers once the application is sent.
+BOARD_SEARCH = re.compile(r"hellowork\.com/[a-z-]+/emploi/recherche\.html|free-work\.com/[a-z-]+/tech-it/jobs\?", re.I)
 # The site refused the automated browser (CDN / WAF error page). Never worked around.
 BLOCKED_TITLE = re.compile(r"request could not be satisfied|^access denied|^403 forbidden|^attention required", re.I)
 # Bot-wall pages served with an ordinary title (APEC: "Access is temporarily restricted").
@@ -609,6 +612,7 @@ ANSWER_KEYS = {
     "remote_preference": "Remote preference, e.g. 'hybrid'",
     "driving_licence": "Driving licence? 'yes' / 'no'",
     "how_heard": "How did you hear about us? default answer, e.g. 'LinkedIn'",
+    "civility": "Civilité / title asked by French forms, e.g. 'M.' or 'Mme' (blank = leave unanswered)",
     "gender": "Gender, only if you want it answered (blank = leave unanswered)",
     "extra": "Anything else a form often asks, free text (one fact per line)",
 }
@@ -1145,9 +1149,12 @@ def submit_step(page, cv_attached: bool = False):
     if sub:
         close_popups(page)  # an open autocomplete list (HelloWork's email field) eats the first click
         quiet_network(page)  # leaving the fields starts HelloWork's CV upload: a click before it ends is lost
+        url_before = page.url
         sub[0].click(timeout=5000)
         for _ in range(6):  # confirmations often come after an upload / redirect: up to ~15 s
             page.wait_for_timeout(2500)
+            if "hellowork.com" in page.url and BOARD_SEARCH.search(page.url) and not BOARD_SEARCH.search(url_before):
+                return "submitted", page  # HelloWork shows similar offers once the application is sent
             if len(ctx.pages) > before:
                 new = ctx.pages[-1]
                 settle(new)
@@ -1432,6 +1439,8 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001
             return finish("no_form", True, why=f"could not open the offer: {str(exc).splitlines()[0][:120]}")
         settle(page)
+        if BOARD_SEARCH.search(page.url) and not BOARD_SEARCH.search(args.url):
+            return finish("expired", True, why="the offer is closed (the site sent it to its job search)")
         if (state := page_state(page)) == "expired":
             return finish("expired", True, why="the offer is no longer open")
         if state == "blocked":

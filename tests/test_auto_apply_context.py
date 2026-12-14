@@ -430,6 +430,21 @@ class PageStates(unittest.TestCase):
         self.assertEqual(outcome, "needs_you")
         page.close()
 
+    def test_hellowork_search_page_after_submit_means_sent(self):
+        page = self.browser.new_page()
+        page.route("https://www.hellowork.com/**", lambda r: r.fulfill(
+            content_type="text/html",
+            body="<p>Offres similaires</p>" if "recherche" in r.request.url else
+                 """<form action="/fr-fr/emploi/recherche.html" method="get"><label>Prénom <input name=fn value=A></label>
+                 <label>Nom <input name=ln value=B></label><label>Email <input type=email name=em value=a@b.co></label>
+                 <input type=hidden name=k value=x><button type=submit>Postuler</button></form>"""))
+        page.goto("https://www.hellowork.com/fr-fr/emplois/1.html")
+        outcome, _ = aa.submit_step(page)
+        self.assertEqual(outcome, "submitted")
+        self.assertTrue(aa.BOARD_SEARCH.search("https://www.hellowork.com/fr-fr/emploi/recherche.html?k=Data"))
+        self.assertFalse(aa.EXPIRED_URL.search("https://www.hellowork.com/fr-fr/emploi/recherche.html?k=Data"))
+        page.close()
+
     def test_phone_format_the_field_accepts(self):
         self.assertEqual(aa.phone_variants("+33 7 59 64 00 34"),
                          ["0759640034", "+33759640034", "07 59 64 00 34", "+33 7 59 64 00 34"])
