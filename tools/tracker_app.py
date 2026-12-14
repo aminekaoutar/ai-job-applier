@@ -588,6 +588,9 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
         import apply_batch
         if apply_queue.busy() or (n_batch["job"] and n_batch["job"].status()["running"]):
             raise ValueError("Applications are already running - wait for them or press Stop")
+        ok, why = ps.claude_ready()
+        if not ok:  # every form needs Claude: refuse now instead of failing on each job
+            raise ValueError(why)
         if not 1 <= count <= 50:
             raise ValueError("Pick between 1 and 50 jobs")
         job = apply_batch.Batch(count, profile_dir, order="match" if order == "match" else "newest",

@@ -180,6 +180,10 @@ def main(argv=None) -> int:
                    help="newest posted first (default) or best match first")
     args = p.parse_args(argv)
     pool = candidates(order=args.order)
+    if not args.list:
+        ok, why = ps.claude_ready()
+        if not ok:
+            sys.exit(why)
     if args.list:
         for i, r in enumerate(pool[: args.count * 3], 1):
             print(f"{i:3}. {r['date'] or '?':<10} {r['match']:>3} | {r['company']} - {r['title'][:55]} | {r['url']}")

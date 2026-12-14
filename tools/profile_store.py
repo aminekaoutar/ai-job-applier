@@ -641,6 +641,42 @@ Hard rules:
 </job_posting>"""
 
 
+LOGIN_HINT = ("Claude Code is not logged in - in Docker run once: docker compose run --rm app claude "
+              "(log in, then /exit); on the Mac run: claude")
+
+
+def claude_error_text(stdout: str, stderr: str = "") -> str:
+    """A readable reason from the CLI's output (its JSON result, or stderr), e.g. the login hint."""
+    text = (stdout or "").strip()
+    try:
+        data = json.loads(text)
+        if isinstance(data, list):
+            data = next((e for e in reversed(data) if isinstance(e, dict) and e.get("type") == "result"), {})
+        if isinstance(data, dict) and data.get("result"):
+            text = str(data["result"])
+    except (json.JSONDecodeError, TypeError):
+        pass
+    text = text or (stderr or "").strip() or "claude failed"
+    if re.search(r"not logged in|please run /login|invalid api key|authentication", text, re.I):
+        return LOGIN_HINT
+    return text[:400]
+
+
+def claude_ready() -> tuple[bool, str]:
+    """Can `claude -p` answer here? In Docker: a login saved in ~/.claude, or ANTHROPIC_API_KEY /
+    CLAUDE_CODE_OAUTH_TOKEN. On the Mac the login lives in the Keychain, so the CLI being installed is enough."""
+    if not claude_path():
+        return False, "the Claude Code CLI is not installed"
+    docker = Path("/.dockerenv").exists() or os.environ.get("AJA_IN_DOCKER") == "1"
+    if not docker:
+        return True, ""
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return True, ""
+    if (Path.home() / ".claude" / ".credentials.json").is_file():
+        return True, ""
+    return False, LOGIN_HINT
+
+
 def claude_path() -> str | None:
     return shutil.which("claude") or next(
         (str(p) for p in (Path.home() / ".local/bin/claude", Path.home() / ".claude/local/claude") if p.is_file()), None)
@@ -681,7 +717,7 @@ def _claude_call(prompt: str, schema: dict, timeout: int) -> dict:
         except subprocess.TimeoutExpired as exc:
             raise ClaudeError("Claude took too long - try again or use local extraction") from exc
     if done.returncode != 0:
-        raise ClaudeError((done.stderr or done.stdout or "claude failed").strip()[:400])
+        raise ClaudeError(claude_error_text(done.stdout, done.stderr))
     try:
         out = json.loads(done.stdout)
     except json.JSONDecodeError as exc:
@@ -690,7 +726,7 @@ def _claude_call(prompt: str, schema: dict, timeout: int) -> dict:
     if isinstance(out, list):
         out = next((e for e in reversed(out) if isinstance(e, dict) and e.get("type") == "result"), {})
     if isinstance(out, dict) and out.get("is_error"):
-        raise ClaudeError(str(out.get("result") or "claude reported an error")[:400])
+        raise ClaudeError(claude_error_text(json.dumps(out)))
     return out if isinstance(out, dict) else {}
 
 
