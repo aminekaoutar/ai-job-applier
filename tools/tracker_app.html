@@ -439,6 +439,7 @@ details summary { cursor: pointer; }
             <select id="af-group" aria-label="Outcome">
               <option value="">All outcomes</option><option value="sent">Sent (confirmed)</option>
               <option value="unconfirmed">Unconfirmed - check inbox</option><option value="needs_you">Needs you</option>
+              <option value="retry">Will retry</option>
               <option value="blocked">Blocked</option><option value="closed">Offer closed</option><option value="skipped">Skipped</option>
             </select>
             <button class="btn" id="applied-refresh"><svg class="i"><use href="#i-sparkles"/></svg> Refresh</button>
@@ -961,6 +962,7 @@ const APPLIED_GROUPS = {
   sent: ["Sent", "--c-responded", "check", "The site showed its confirmation page"],
   unconfirmed: ["Unconfirmed", "--c-waiting", "clock", "Submitted but no confirmation page - check the job mailbox"],
   needs_you: ["Needs you", "--s-interview", "user", "A question, a login or a step only you can do"],
+  retry: ["Will retry", "--c-waiting", "clock", "The AI was unavailable - the next Apply to N run tries these again"],
   blocked: ["Blocked", "--c-unknown", "target", "The site refused the robot or showed no form - apply by hand"],
   closed: ["Offer closed", "--c-ghosted", "ghost", "The offer expired before it could be sent"],
   skipped: ["Skipped", "--c-not_sent", "pencil", "Easy Apply or cancelled - not automated"],
@@ -974,7 +976,7 @@ async function loadApplied() {
 }
 function renderApplied() {
   const count = (g) => APPLIED.filter(r => r.group === g).length;
-  $("#applied-cards").innerHTML = ["sent", "unconfirmed", "needs_you", "blocked", "closed"]
+  $("#applied-cards").innerHTML = ["sent", "unconfirmed", "needs_you", "retry", "blocked", "closed"]
     .map(g => { const [l, c, ic, t] = APPLIED_GROUPS[g];
       return `<div class="card" style="--k:${cssVar(c)}" title="${esc(t)}"><div class="ic">${icon(ic)}</div><div><div class="n">${count(g)}</div><div class="l">${esc(l)}</div></div></div>`; }).join("");
   const q = ($("#aq").value || "").toLowerCase(), g = $("#af-group").value;

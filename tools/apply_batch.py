@@ -37,21 +37,35 @@ SENT = {"submitted", "submitted_unconfirmed"}
 SKIP_HOSTS = ("linkedin.com", "free-work.com", "francetravail.fr", "welcometothejungle.com", "apec.fr")
 
 
+# A run that failed because the AI itself was unavailable (Claude not logged in, Groq down...) says
+# nothing about the offer: it is tried again by the next batch.
+AI_DOWN = re.compile(r"AI unavailable|Claude unavailable|not logged in|duration_api_ms|claude failed|"
+                     r"Groq unreachable|all Groq models", re.I)
+
+
+def ai_failure(entry: dict) -> bool:
+    text = f"{entry.get('why') or ''} {' '.join(entry.get('left') or [])}"
+    return entry.get("status") in {"needs_you", "error", "no_form"} and bool(AI_DOWN.search(text))
+
+
 def tried(profile_dir: Path) -> set[str]:
-    """Keys and URLs of every offer auto-apply already ran on (dry runs excluded)."""
-    out = set()
+    """Keys and URLs of every offer auto-apply already ran on - dry runs, and runs that only failed because
+    the AI was unavailable, excluded (those offers are tried again). A later real outcome always counts."""
+    last: dict[str, dict] = {}
     try:
         lines = (profile_dir / "auto_apply" / "log.jsonl").read_text(encoding="utf-8").splitlines()
     except OSError:
-        return out
+        return set()
     for line in lines:
         try:
             e = json.loads(line)
         except json.JSONDecodeError:
             continue
         if isinstance(e, dict) and e.get("status") != "dry_run":
-            out.update(x for x in (e.get("key"), e.get("url")) if x)
-    return out
+            for x in (e.get("key"), e.get("url")):
+                if x:
+                    last[x] = e
+    return {x for x, e in last.items() if not ai_failure(e)}
 
 
 SEEN = ROOT / "job_scraper" / "seen_jobs.json"

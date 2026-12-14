@@ -40,6 +40,24 @@ class Candidates(unittest.TestCase):
         self.assertEqual(keys, ["b", "free", "a"])  # best match first; freelance kept (wanted)
 
 
+class AiDownIsRetried(unittest.TestCase):
+    def test_offers_that_failed_only_because_the_ai_was_down_come_back(self):
+        down = {"key": "down", "status": "needs_you",
+                "why": 'AI: AI unavailable: {"duration_api_ms":0,"stop_reason":"stop_sequence"}'}
+        real = {"key": "real", "status": "needs_you", "why": "AI: Missing required salary expectations"}
+        fixed = [{"key": "later", "status": "needs_you", "why": "AI unavailable: x"},
+                 {"key": "later", "status": "submitted"}]
+        self.assertTrue(ab.ai_failure(down))
+        self.assertFalse(ab.ai_failure(real))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            setup_profile(d, [], log=[down, real, *fixed])
+            done = ab.tried(d)
+        self.assertNotIn("down", done)   # tried again
+        self.assertIn("real", done)      # a real outcome stands
+        self.assertIn("later", done)     # the later real outcome counts
+
+
 class NewestFirst(unittest.TestCase):
     def test_newest_first_and_found_but_unprepared_offers(self):
         with tempfile.TemporaryDirectory() as root:

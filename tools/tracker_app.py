@@ -491,6 +491,7 @@ APPLIED_GROUP = {"submitted": "sent", "submitted_unconfirmed": "unconfirmed", "f
 def applied_rows(profile_dir: Path) -> list[dict]:
     """One row per job auto-apply worked on (profile/auto_apply/log.jsonl): its latest outcome, first and
     last attempt, how many attempts, and the proof screenshot. Dry runs are tests, not applications."""
+    import apply_batch
     path = profile_dir / "auto_apply" / "log.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -522,6 +523,10 @@ def applied_rows(profile_dir: Path) -> list[dict]:
             "why": e.get("why", ""), "left": (e.get("left") or [])[:8],
             "screenshot": shot if SHOT_NAME.match(shot) else row.get("screenshot", ""),
         })
+        if apply_batch.ai_failure(e):  # nothing about the offer: the AI was down; the next batch retries it
+            row.update(group="retry", left=[],
+                       why="The AI was not available (Claude not logged in / unreachable) - this offer will be "
+                           "tried again by the next Apply to N run.")
         if sent_before and row["group"] != "sent":  # a later re-run never hides an application that went out
             row.update(group="sent", status="submitted")
         jobs[key] = row
