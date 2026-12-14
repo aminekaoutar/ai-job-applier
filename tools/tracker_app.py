@@ -482,6 +482,8 @@ class ApplyQueue:
 
 
 SHOT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,200}\.png$")
+RETRY_WHY = ("The AI was not available (Claude not logged in / unreachable) - this offer will be tried again "
+             "by the next Apply to N run.")
 # "sent" only when the site showed its confirmation page: an unconfirmed click is never counted as sent.
 APPLIED_GROUP = {"submitted": "sent", "submitted_unconfirmed": "unconfirmed", "filled": "needs_you", "needs_you": "needs_you",
                  "login_needed": "needs_you", "blocked": "blocked", "no_form": "blocked", "easy_apply": "skipped",
@@ -525,8 +527,7 @@ def applied_rows(profile_dir: Path) -> list[dict]:
         })
         if apply_batch.ai_failure(e):  # nothing about the offer: the AI was down; the next batch retries it
             row.update(group="retry", left=[],
-                       why="The AI was not available (Claude not logged in / unreachable) - this offer will be "
-                           "tried again by the next Apply to N run.")
+                       why=RETRY_WHY)
         if sent_before and row["group"] != "sent":  # a later re-run never hides an application that went out
             row.update(group="sent", status="submitted")
         jobs[key] = row
@@ -568,6 +569,9 @@ def make_handler(tracker: Path, seen: Path, token: str, port_ref: dict, lock: th
         record = load_outreach(key)
         record["auto_apply"] = {"status": status, "on": date.today().isoformat(), "why": res.get("why", ""),
                                 "form": res.get("form", ""), "left": (res.get("left") or [])[:12]}
+        import apply_batch
+        if apply_batch.ai_failure({**res, "status": status}):  # the AI was down: nothing about this job
+            record["auto_apply"].update(status="retry", left=[], why=RETRY_WHY)
         if status in APPLIED_STATUSES and not record.get("sent"):
             try:
                 opp = find_opportunity(key)
